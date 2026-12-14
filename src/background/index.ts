@@ -1075,11 +1075,28 @@ const routeBackgroundMessage = createMessageRouter<BackgroundMessage>({
         return;
       }
 
+      const previousSettings = await getSettings();
       await saveSettings({
         autoLockEnabled: true,
         sessionTimeoutMinutes: 15,
       });
-      await setupMasterPassword(validated.password);
+      try {
+        await setupMasterPassword(validated.password);
+      } catch (error) {
+        // Setup failed — the extension stays in invisible-key mode, so the
+        // auto-lock settings written above must not survive.
+        try {
+          await saveSettings({
+            autoLockEnabled: previousSettings.autoLockEnabled,
+            sessionTimeoutMinutes: previousSettings.sessionTimeoutMinutes,
+          });
+        } catch (restoreError: unknown) {
+          log.warn("Could not restore auto-lock settings after failed setup", {
+            error: getErrorMessage(restoreError),
+          });
+        }
+        throw error;
+      }
 
       const followUpResults = await Promise.allSettled([
         clearCredentialPrefill(),

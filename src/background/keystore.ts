@@ -4,8 +4,9 @@
  * Two modes:
  * 1. "Invisible key" (no master password): random key generated on first run,
  *    stored as base64 in extension IndexedDB.
- * 2. "Master password" mode: key is derived via PBKDF2 and kept only in
- *    service-worker memory until lock/SW restart.
+ * 2. "Master password" mode: key is derived via PBKDF2 and mirrored into
+ *    `chrome.storage.session` so the unlocked session survives a service-worker
+ *    restart. It is dropped on lock/auto-lock and when the browser closes.
  */
 
 import {
@@ -44,7 +45,7 @@ export function setSessionKey(key: CryptoKey): void {
   sessionKey = key;
 }
 
-async function persistInvisibleSessionKey(key: CryptoKey): Promise<void> {
+async function persistSessionKey(key: CryptoKey): Promise<void> {
   const keyB64 = await exportKeyToBase64(key);
   await chrome.storage.session.set({ [SESSION_STORAGE_KEY]: keyB64 });
 }
@@ -53,18 +54,20 @@ export async function getEncryptionKey(): Promise<CryptoKey | null> {
   // Return in-memory key if available
   if (sessionKey) return sessionKey;
 
-  const result = await chrome.storage.local.get(STORAGE_KEY_HAS_MASTER);
-  if (result[STORAGE_KEY_HAS_MASTER]) {
-    // Master password mode — key stays in memory only and must be re-unlocked
-    return null;
-  }
-
-  // Try session storage (survives SW restart)
+  // Session storage survives SW restarts — in master-password mode it only
+  // holds a key while the session is unlocked, so it doubles as the unlock
+  // marker. `lockSession` clears it.
   const session = await chrome.storage.session.get(SESSION_STORAGE_KEY);
   if (session[SESSION_STORAGE_KEY]) {
     const key = await importKeyFromBase64(session[SESSION_STORAGE_KEY] as string);
     sessionKey = key;
     return key;
+  }
+
+  const result = await chrome.storage.local.get(STORAGE_KEY_HAS_MASTER);
+  if (result[STORAGE_KEY_HAS_MASTER]) {
+    // Master password mode with no unlocked session — must be re-unlocked
+    return null;
   }
 
   // Try invisible key from extension IndexedDB
@@ -86,7 +89,7 @@ export async function initInvisibleKey(): Promise<void> {
     // Already initialized
     const key = await importKeyFromBase64(existing);
     sessionKey = key;
-    await persistInvisibleSessionKey(key);
+    await persistSessionKey(key);
     return;
   }
 
@@ -95,7 +98,7 @@ export async function initInvisibleKey(): Promise<void> {
   await setStoredInvisibleKey(keyBase64);
   await chrome.storage.local.set({ [STORAGE_KEY_HAS_MASTER]: false });
   sessionKey = key;
-  await persistInvisibleSessionKey(key);
+  await persistSessionKey(key);
 }
 
 // ─── Master password mode ─────────────────────────────────────────────────────
@@ -189,10 +192,13 @@ export async function setupMasterPassword(masterPassword: string): Promise<void>
     try {
       await chrome.storage.session.remove(SESSION_STORAGE_KEY);
     } catch {
-      // Master mode ignores session storage; stale invisible-session cleanup is best effort.
+      // Stale invisible-session cleanup is best effort.
     }
 
     sessionKey = newKey;
+    // Setup leaves the session unlocked; mirror the key so it survives a
+    // service-worker restart until lock/auto-lock.
+    await persistSessionKey(newKey);
   } catch (error) {
     for (const staged of [...stagedCredentials].reverse()) {
       if (!migratedPlatformIds.includes(staged.original.platformId)) continue;
@@ -221,6 +227,15 @@ export async function setupMasterPassword(masterPassword: string): Promise<void>
       }
     }
     sessionKey = oldKey;
+    try {
+      if (oldKey) {
+        await persistSessionKey(oldKey);
+      } else {
+        await chrome.storage.session.remove(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Best-effort rollback; preserve the original error for callers.
+    }
     throw error;
   }
 }
@@ -243,6 +258,9 @@ export async function unlockWithMasterPassword(masterPassword: string): Promise<
 
   const key = await deriveKeyFromPassword(masterPassword, salt);
   sessionKey = key;
+  // Mirror the derived key into session storage so the unlock survives MV3
+  // service-worker restarts. Cleared by `lockSession` and on browser close.
+  await persistSessionKey(key);
   return true;
 }
 

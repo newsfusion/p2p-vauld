@@ -757,6 +757,33 @@ describe("background GET_SYNC_STATUS recovery", () => {
     expect(setupResponse).toHaveBeenCalledWith({ success: true });
   });
 
+  it("restores auto-lock settings when master-password setup fails", async () => {
+    getSettingsMock.mockResolvedValue({
+      autoLockEnabled: false,
+      sessionTimeoutMinutes: 60,
+    });
+    setupMasterPasswordMock.mockRejectedValueOnce(new Error("migration failed"));
+    const chromeApi = (globalThis as { chrome: typeof chrome }).chrome;
+
+    await import("../../src/background/index.js");
+    const listener = (
+      chromeApi.runtime.onMessage.addListener as unknown as ReturnType<typeof vi.fn>
+    ).mock.calls[0]?.[0];
+    const sendResponse = vi.fn();
+
+    listener(
+      { type: "SETUP_MASTER_PASSWORD", payload: { password: "x" } },
+      { url: "chrome-extension://test/dashboard.html" },
+      sendResponse,
+    );
+    await settleAsyncWork();
+
+    expect(saveSettingsMock).toHaveBeenLastCalledWith({
+      autoLockEnabled: false,
+      sessionTimeoutMinutes: 60,
+    });
+  });
+
   it("reports success after master-password commit when follow-up work fails", async () => {
     const chromeApi = (globalThis as { chrome: typeof chrome }).chrome;
 
