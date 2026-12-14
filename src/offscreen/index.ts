@@ -30,6 +30,7 @@ import {
   markLoginSelectorFailures,
   getMetricsHistory,
   updateMetricsSnapshot,
+  upsertMetricsSnapshot,
   deleteMetricsSnapshot,
   logExtractionTelemetry,
   getExtractionTelemetry,
@@ -185,6 +186,8 @@ const dbHandlers: DbHandlerMap = {
       platformValue: request.payload.platformValue,
       freeCash: request.payload.freeCash,
     }),
+  DB_UPSERT_METRICS_SNAPSHOT: (request) =>
+    upsertMetricsSnapshot(request.payload.snapshot),
   DB_DELETE_METRICS_SNAPSHOT: (request) =>
     deleteMetricsSnapshot(request.payload.platformId, request.payload.date),
   DB_LOG_EXTRACTION_TELEMETRY: (request) =>

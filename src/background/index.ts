@@ -50,6 +50,7 @@ import {
   getPlatformBatchHistory,
   getMetricsHistory,
   updateMetricsSnapshot,
+  upsertMetricsSnapshot,
   deleteMetricsSnapshot,
   saveCredentials,
   getCredentials,
@@ -123,6 +124,7 @@ import {
   GetMetricsHistoryPayloadSchema,
   GetPlatformBatchHistoryPayloadSchema,
   UpdateMetricsSnapshotPayloadSchema,
+  UpsertMetricsSnapshotPayloadSchema,
   ResolveExtractionChoicePayloadSchema,
   ResolveManualActionPayloadSchema,
   RevertPlatformBatchPayloadSchema,
@@ -853,6 +855,7 @@ const SESSION_ACTIVITY_MESSAGE_TYPES = new Set<BackgroundMessage["type"]>([
   "CANCEL_SYNC_ALL",
   "REVERT_PLATFORM_BATCH",
   "UPDATE_METRICS_SNAPSHOT",
+  "UPSERT_METRICS_SNAPSHOT",
   "DELETE_METRICS_SNAPSHOT",
   "RESOLVE_EXTRACTION_CHOICE",
   "RESOLVE_MANUAL_ACTION",
@@ -1311,6 +1314,42 @@ const routeBackgroundMessage = createMessageRouter<BackgroundMessage>({
       validated.limit,
     );
     sendResponse({ snapshots });
+  },
+
+  UPSERT_METRICS_SNAPSHOT: async (message, sendResponse) => {
+    const validated = UpsertMetricsSnapshotPayloadSchema.parse(message.payload);
+    const currentRun = await getLatestSyncRun();
+    if (isPlatformSyncBusy(currentRun, validated.platformId)) {
+      sendResponse({
+        success: false,
+        error: "Cannot edit history while this platform is syncing",
+      });
+      return;
+    }
+
+    try {
+      await upsertMetricsSnapshot({
+        platformId: validated.platformId,
+        date: validated.date,
+        fetchedAt: validated.fetchedAt,
+        platformValue: validated.platformValue,
+        freeCash: validated.freeCash,
+        ...(validated.netAnnualReturnPct === undefined
+          ? {}
+          : { netAnnualReturnPct: validated.netAnnualReturnPct }),
+        ...(validated.currency === undefined
+          ? {}
+          : { currency: validated.currency }),
+        confidence: 1,
+      });
+      await broadcastMetricsUpdate();
+      sendResponse({ success: true });
+    } catch (error) {
+      sendResponse({
+        success: false,
+        error: getErrorMessage(error),
+      });
+    }
   },
 
   UPDATE_METRICS_SNAPSHOT: async (message, sendResponse) => {

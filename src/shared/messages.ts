@@ -209,6 +209,19 @@ export interface UpdateMetricsSnapshotMessage {
   };
 }
 
+export interface UpsertMetricsSnapshotMessage {
+  type: "UPSERT_METRICS_SNAPSHOT";
+  payload: {
+    platformId: PlatformId;
+    date: string;
+    fetchedAt: string;
+    platformValue: number;
+    freeCash: number;
+    netAnnualReturnPct?: number;
+    currency?: string;
+  };
+}
+
 export interface DeleteMetricsSnapshotMessage {
   type: "DELETE_METRICS_SNAPSHOT";
   payload: { platformId: PlatformId; date: string };
@@ -536,6 +549,7 @@ export type BackgroundMessage =
   | RevertPlatformBatchMessage
   | GetMetricsHistoryMessage
   | UpdateMetricsSnapshotMessage
+  | UpsertMetricsSnapshotMessage
   | DeleteMetricsSnapshotMessage
   | ResolveExtractionChoiceMessage
   | ResolveManualActionMessage;
@@ -610,6 +624,7 @@ export type BackgroundMessageMap = {
   REVERT_PLATFORM_BATCH: { success: boolean; error?: string };
   GET_METRICS_HISTORY: { snapshots: StoredMetricsSnapshot[] };
   UPDATE_METRICS_SNAPSHOT: { success: boolean; error?: string };
+  UPSERT_METRICS_SNAPSHOT: { success: boolean; error?: string };
   DELETE_METRICS_SNAPSHOT: { success: boolean; error?: string };
   RESOLVE_EXTRACTION_CHOICE: { success: boolean; error?: string };
   RESOLVE_MANUAL_ACTION: { success: boolean; error?: string; gone?: boolean };

@@ -127,6 +127,20 @@ export const UpdateMetricsSnapshotPayloadSchema = z.object({
   freeCash: z.number().finite(),
 }).strict();
 
+/**
+ * Debug-panel override for a single day. Unlike
+ * {@link UpdateMetricsSnapshotPayloadSchema} it may create the entry.
+ */
+export const UpsertMetricsSnapshotPayloadSchema = z.object({
+  platformId: PlatformIdSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  fetchedAt: z.string().min(1).max(100),
+  platformValue: z.number().finite(),
+  freeCash: z.number().finite(),
+  netAnnualReturnPct: z.number().finite().optional(),
+  currency: z.string().min(1).max(10).optional(),
+}).strict();
+
 export const DeleteMetricsSnapshotPayloadSchema = z.object({
   platformId: PlatformIdSchema,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -612,6 +626,10 @@ export const DbProxyRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("DB_UPDATE_METRICS_SNAPSHOT"),
     payload: UpdateMetricsSnapshotPayloadSchema,
+  }).strict(),
+  z.object({
+    type: z.literal("DB_UPSERT_METRICS_SNAPSHOT"),
+    payload: z.object({ snapshot: StoredMetricsSnapshotSchema }).strict(),
   }).strict(),
   z.object({
     type: z.literal("DB_DELETE_METRICS_SNAPSHOT"),

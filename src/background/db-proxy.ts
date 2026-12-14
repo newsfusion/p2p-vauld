@@ -321,6 +321,15 @@ export async function updateMetricsSnapshot(
   });
 }
 
+export async function upsertMetricsSnapshot(
+  snapshot: StoredMetricsSnapshot,
+): Promise<void> {
+  return sendDbRequest({
+    type: "DB_UPSERT_METRICS_SNAPSHOT",
+    payload: { snapshot },
+  });
+}
+
 export async function deleteMetricsSnapshot(
   platformId: PlatformId,
   date: string,
