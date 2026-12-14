@@ -341,9 +341,16 @@ async function persistSafeMode(
     return;
   }
 
+  if (!safeModeEnabled && latest.safeModeSource === "user") {
+    // Safe Mode is a user preference here, not the automatic fallback a login
+    // failure enabled — a successful sync must not silently switch it off.
+    return;
+  }
+
   await saveCredentials({
     ...latest,
     safeModeEnabled,
+    ...(safeModeEnabled ? {} : { safeModeSource: "auto" as const }),
     updatedAt: new Date().toISOString(),
   });
 }

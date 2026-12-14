@@ -274,6 +274,7 @@ const StoredCredentialsSchema = z.object({
   createdAt: IsoStringSchema,
   updatedAt: IsoStringSchema,
   safeModeEnabled: z.boolean().optional(),
+  safeModeSource: z.enum(["auto", "user"]).optional(),
   stealthModeEnabled: z.boolean().optional(),
   consecutiveLoginFailureCount: z.number().int().min(0).max(2).optional(),
   lastLoginError: z.string().min(1).max(500).optional(),

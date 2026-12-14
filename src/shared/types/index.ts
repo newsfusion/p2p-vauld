@@ -261,6 +261,12 @@ export interface StoredCredentials {
   createdAt: string;
   updatedAt: string;
   safeModeEnabled?: boolean;
+  /**
+   * Who turned Safe Mode on: "user" via the settings toggle, "auto" after a
+   * login failure. Only auto-enabled Safe Mode is switched off again after a
+   * successful sync — a user preference must survive.
+   */
+  safeModeSource?: "auto" | "user";
   stealthModeEnabled?: boolean;
   consecutiveLoginFailureCount?: number;
   lastLoginError?: string;

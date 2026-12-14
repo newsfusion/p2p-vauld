@@ -1554,6 +1554,46 @@ describe("runSync debug HTML capture", () => {
     );
   });
 
+  it("keeps user-enabled safe mode after a successful sync", async () => {
+    const { runSync } = await import("../../src/background/sync.js");
+    const stored: StoredCredentials = {
+      platformId: "mintos",
+      encryptedUsername: { iv: "iv", ciphertext: "user" },
+      encryptedPassword: { iv: "iv", ciphertext: "pass" },
+      createdAt: "2026-05-25T10:00:00.000Z",
+      updatedAt: "2026-05-25T10:00:00.000Z",
+      safeModeEnabled: true,
+      safeModeSource: "user",
+    };
+    getCredentialsMock.mockResolvedValue(stored);
+    mockSuccessfulSignalExtraction();
+    getTextTreeFromTabMock.mockResolvedValue(
+      fetchedTree('["Dashboard",["Portfolio Value","EUR 1000"],["Free Cash","EUR 100"]]'),
+    );
+    aiExtractSignalFromTextTreeMock.mockImplementation(
+      async (...args: unknown[]): Promise<AiTextTreeExtractionResult> => {
+        const signalKey = args[1] as "portfolio_value" | "free_cash";
+        return {
+          ok: true,
+          value: signalKey === "portfolio_value" ? 1000 : 100,
+          currency: "EUR",
+          aiLog: { available: true },
+        };
+      },
+    );
+
+    await runSync("run-safe-mode-user", [basePlatform], false, () => undefined);
+
+    expect(updatePlatformProgressMock).toHaveBeenCalledWith(
+      "run-safe-mode-user",
+      "mintos",
+      "success",
+    );
+    expect(saveCredentialsMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ safeModeEnabled: false }),
+    );
+  });
+
   it("does not fail a successful sync when safe mode disable persistence fails", async () => {
     const { runSync } = await import("../../src/background/sync.js");
     const stored: StoredCredentials = {
