@@ -952,7 +952,7 @@ describe("dashboard bootstrap", () => {
     expect(useDashboardStore.getState().syncSteps.mintos).toBeUndefined();
   });
 
-  it("tracks queued events and clears queue on metrics refresh", async () => {
+  it("tracks queued events and keeps the queue until the run ends", async () => {
     sendBackground.mockImplementation(async (message: { type: string }) => {
       switch (message.type) {
         case "GET_LOCK_STATUS":
@@ -1005,12 +1005,23 @@ describe("dashboard bootstrap", () => {
     expect(useDashboardStore.getState().queuedPlatformIds).toEqual(["peerberry"]);
     expect(useDashboardStore.getState().syncSteps.peerberry).toBe("In Queue #1");
 
+    // A metrics broadcast alone must not end the sync display — revert,
+    // restore and snapshot edits emit it while a sync is still running.
     listener({
       type: "METRICS_UPDATED",
       payload: { metrics: [], dataPlatformIds: [] },
     });
 
+    expect(useDashboardStore.getState().queuedPlatformIds).toEqual(["peerberry"]);
+    expect(useDashboardStore.getState().syncSteps.peerberry).toBe("In Queue #1");
+
+    listener({
+      type: "SYNC_PROGRESS",
+      payload: { type: "sync_complete", platformId: "", runId: "run-queue" },
+    });
+
     expect(useDashboardStore.getState().queuedPlatformIds).toEqual([]);
+    expect(useDashboardStore.getState().syncSteps.peerberry).toBeUndefined();
   });
 
   it("retains login and dashboard HTML in a single debug snapshot", async () => {

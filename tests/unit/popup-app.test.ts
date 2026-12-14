@@ -388,6 +388,22 @@ describe("Popup App", () => {
     expect(container.textContent).toContain("In Queue #1");
     expect(container.querySelector('[role="img"][aria-label="Syncing"]')).not.toBeNull();
     expect(container.querySelector('[role="img"][aria-label="Queued"]')).not.toBeNull();
+
+    // A metrics broadcast (revert, restore, snapshot edit) can arrive while the
+    // sync is still running — it must not end the sync display.
+    const listener = (
+      chrome.runtime.onMessage.addListener as unknown as ReturnType<typeof vi.fn>
+    ).mock.calls[0]?.[0] as ((message: { type: string; payload: unknown }) => void);
+    flushSync(() => {
+      listener({
+        type: "METRICS_UPDATED",
+        payload: { metrics: [], dataPlatformIds: [] },
+      });
+    });
+    await settleUi();
+
+    expect(container.textContent).toContain("Syncing platforms…");
+    expect(container.textContent).toContain("In Queue #1");
   });
 
   it("clears syncing state when a sync_failed progress event arrives", async () => {

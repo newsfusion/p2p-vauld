@@ -747,10 +747,11 @@ export function App() {
         const nextDataPlatformIds = Array.isArray(payload)
           ? undefined
           : payload?.dataPlatformIds;
+        // Metrics only — the sync lifecycle is driven exclusively by
+        // sync_complete/sync_failed/sync_cancelled. METRICS_UPDATED is also
+        // broadcast by revert/restore/snapshot edits, which may happen while a
+        // sync for other platforms is still running.
         applyMetricsUpdate(nextMetrics, nextDataPlatformIds);
-        setIsSyncing(false);
-        resetQueue();
-        resetSyncSteps();
       }
       if (message.type === "LOCK_STATUS_CHANGED") {
         const payload = message.payload as LockStatusResponse | undefined;
