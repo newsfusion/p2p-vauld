@@ -142,7 +142,7 @@ The Offscreen Document acts as a strict proxy for all IndexedDB accesses. The Ba
 - `LOGIN` — Fill out login form
 - `CHECK_LOGIN` — Check authentication status
 - `EXTRACT` — Heuristic signal extraction
-- `EXTRACT_AI` — AI fallback extraction
+- `GET_TEXT_TREE` — Visible text tree for the AI fallback (the prompt itself runs in the background; there is no `EXTRACT_AI` content message)
 - `CAPTURE_HTML` — HTML snapshot (debug mode only)
 - `DETECT_LOGIN_FIELDS` — Detect login fields
 
@@ -159,14 +159,14 @@ For each platform in `runSync()`:
    - Poll interval: `LOGIN_VERIFY_POLL_MS = 1500`
    - Settle delay after navigation: `POST_NAV_SETTLE_MS = 2000`
 6. **Extract signals** sequentially with `EXTRACT`.
-7. **AI Fallback** for low confidence (`< 0.72`) via `EXTRACT_AI`.
+7. **AI Fallback** for low confidence (`< 0.72`): the background pulls the visible text tree via `GET_TEXT_TREE` and prompts the model itself.
 8. **Persist `ConnectorSyncResult`** in Dexie.
 9. **Close tab**.
 10. **Apply Jitter** before next platform (1500ms – 3500ms, omitted after the last one).
 
 ### Content Script Auto-Injection
 
-If `sendToTab()` receives a `Could not establish connection` error, the Content Script is injected once programmatically via `chrome.scripting.executeScript()` and the message dispatch is retried. Tab diagnostics (URL, Status) are logged on errors.
+If `sendToTab()` receives a `Could not establish connection` error, the Content Script is injected once programmatically via `chrome.scripting.executeScript()` and the message dispatch is retried. Tab diagnostics (URL, Status) are logged on errors. Because the manifest also injects the script statically, `src/content/index.ts` guards its listener registration with `globalThis.__p2pContentScriptLoaded` — a second copy in the same document must not register a second `onMessage` listener.
 
 ### Timer Handling
 
@@ -203,6 +203,15 @@ Implemented in `src/content/login.ts`:
   - OTP field presence
   - Post-login indicators (`CSS` or `text=/regex/flags` pattern)
   - Optional positive URL hints (`/overview`, `/dashboard`, `/portfolio`)
+
+### Login Failure Escalation
+
+`mergeLoginFailure()` (`src/background/login-failure-state.ts`) escalates per platform:
+
+- Every failure enables Safe Mode (`safeModeEnabled: true`, `safeModeSource: "auto"`).
+- From the second consecutive failure on, Stealth Mode is enabled as well.
+- A successful sync resets `consecutiveLoginFailureCount` and switches off **auto**-enabled Safe Mode. Safe Mode the user enabled themselves (`safeModeSource: "user"`) is kept.
+- Auto-enabled Stealth Mode is **not** reset automatically — it stays on until the user turns it off in the platform settings.
 
 ## Heuristic Extraction
 
@@ -269,9 +278,9 @@ Background emits progress events for UI rendering and final metrics refresh.
 - **Encryption**: AES-GCM 256 (Web Crypto API).
 - **Master Password Mode**: PBKDF2 (310,000 iterations) key derivation.
 - **Two Key Modes**:
-  1. **Invisible Key** (no master password): Random key in `chrome.storage.local`.
+  1. **Invisible Key** (no master password): Random key in a dedicated IndexedDB keystore (`src/offscreen/keystore-storage.ts`), mirrored into `chrome.storage.session`.
   2. **Derived Session Key** for master password mode.
-- **Session Key Persistence**: The session key is intentionally stored as Base64 in `chrome.storage.session`. For this, the derived key must remain exportable; this allows the unlock to survive Service Worker restarts and is only deleted when the browser is closed.
+- **Session Key Persistence**: Both key modes store the active key as Base64 under `RUNTIME_NAMES.sessionKey` in `chrome.storage.session` — in master-password mode written by `unlockWithMasterPassword()`/`setupMasterPassword()`. For this, the derived key must remain exportable; this allows the unlock to survive Service Worker restarts. In master-password mode the entry doubles as the unlock marker: it is removed by `lockSession()` (manual lock and auto-lock alarm) and when the browser is closed.
 - `lockSession()` is asynchronous — deletes both the in-memory key and the session storage entry.
 - Portfolio metrics, history, cashflows, positions, and risk events are intentionally kept unencrypted in Dexie; credentials remain encrypted.
 - Unencrypted credentials are never persisted.
@@ -285,7 +294,9 @@ Background emits progress events for UI rendering and final metrics refresh.
 ## Keepalive and Recovery
 
 - **Sync Keepalive Alarm**: Keeps the Service Worker alive during long sync runs.
-- **Stale Sync Recovery**: On startup, it is checked if a sync run is stuck and marked as failed if necessary.
+- **Stale Sync Recovery**: On startup, it is checked if a sync run is stuck and marked as failed if necessary. Runs that already carry a terminal state are left alone, so a status poll racing the finalization cannot turn a completed run into a failed one.
+- **Leftover Sync Windows**: Open sync tab ids are tracked in `chrome.storage.session` (`RUNTIME_NAMES.syncTabs`) and closed during recovery — the in-memory tab ids do not survive a Service Worker restart.
+- **Run Outcome**: A run only settles as `completed` when at least one platform reported `success`; otherwise it is stored as `failed` with "All platforms failed", so `getLastSuccessfulSyncAt()` (sync reminder badge) never counts a completely failed run.
 
 ## Notes for Agents
 
