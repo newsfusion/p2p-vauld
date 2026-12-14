@@ -11,6 +11,7 @@ const EXPECTED_PRODUCTION_NAMES = {
   hasMasterPassword: "p2p_has_master_password",
   sessionKey: "p2p_session_key_b64",
   activeSync: "p2p_active_sync",
+  syncTabs: "p2p_sync_tabs",
   pendingAutoLock: "p2p_auto_lock_pending",
   pendingChoice: "p2p_pending_choice",
   pendingManualAction: "p2p_pending_manual_action",

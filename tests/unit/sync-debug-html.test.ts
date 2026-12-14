@@ -647,6 +647,43 @@ describe("runSync debug HTML capture", () => {
     }
   });
 
+  it("drives platforms that never started into a terminal state when the run dies", async () => {
+    const { runSync } = await import("../../src/background/sync.js");
+    const events: SyncEvent[] = [];
+    updatePlatformProgressMock.mockImplementation(
+      async (runId: string, platformId?: unknown) => {
+        if (platformId === "mintos") {
+          throw new Error("Sync run progress write failed");
+        }
+        syncRunState.runId = runId;
+      },
+    );
+
+    await expect(
+      runSync(
+        "run-progress-write-failure",
+        [basePlatform, secondPlatform],
+        false,
+        (event) => {
+          events.push(event);
+        },
+      ),
+    ).rejects.toThrow("Sync run progress write failed");
+
+    expect(updatePlatformProgressMock).toHaveBeenCalledWith(
+      "run-progress-write-failure",
+      "debitum",
+      "failed_timeout",
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "platform_error",
+        platformId: "debitum",
+        state: "failed_timeout",
+      }),
+    );
+  });
+
   it("continues the run when only one platform signal is cancelled", async () => {
     let done: Promise<void> | undefined;
     const platformController = new AbortController();

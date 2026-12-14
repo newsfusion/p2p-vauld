@@ -146,6 +146,7 @@ import {
   getSyncReminderBadgeState,
   SYNC_REMINDER_ALARM,
 } from "./sync-reminder.js";
+import { closeRegisteredSyncTabs } from "./sync/sync-tab-registry.js";
 import { RUNTIME_NAMES } from "../shared/runtime-names.js";
 
 const log = createLogger("background");
@@ -567,6 +568,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 // ─── Sync recovery on SW restart ────────────────────────────────────────────
 
+const TERMINAL_SYNC_RUN_STATES: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
 async function cleanupStaleSyncRun(
   runId: string,
   terminalState: "failed" | "cancelled",
@@ -574,40 +581,78 @@ async function cleanupStaleSyncRun(
 ): Promise<void> {
   await resetSyncQueue();
   const run = await getLatestSyncRun();
-  if (run && run.runId === runId && run.platformProgress) {
-    for (const [platformId, state] of Object.entries(run.platformProgress)) {
-      if (state === "running" || state === "pending") {
-        const pState = terminalState === "cancelled" ? "cancelled" : "failed_timeout";
-        await updatePlatformProgress(runId, platformId as PlatformId, pState);
-        broadcastSafe({
-          type: terminalState === "failed" ? "platform_error" : "platform_cancelled",
-          platformId: platformId as PlatformId,
-          runId,
-          message,
-          state: pState,
-        });
+  const storedState =
+    run && run.runId === runId ? run.state : undefined;
+  // The run may already have reached a terminal state, with only its
+  // active-run marker left over (e.g. GET_SYNC_STATUS raced the finalization,
+  // or the worker restarted between the DB write and the cleanup). Its state
+  // must be preserved — but the runtime cleanup below still has to run.
+  const alreadyFinished =
+    storedState !== undefined && TERMINAL_SYNC_RUN_STATES.has(storedState);
+
+  if (alreadyFinished) {
+    log.debug("Keeping the terminal state of an already finished sync run", {
+      runId,
+      state: storedState,
+    });
+  } else {
+    if (run && run.runId === runId && run.platformProgress) {
+      for (const [platformId, state] of Object.entries(run.platformProgress)) {
+        if (state === "running" || state === "pending") {
+          const pState = terminalState === "cancelled" ? "cancelled" : "failed_timeout";
+          await updatePlatformProgress(runId, platformId as PlatformId, pState);
+          broadcastSafe({
+            type: terminalState === "failed" ? "platform_error" : "platform_cancelled",
+            platformId: platformId as PlatformId,
+            runId,
+            message,
+            state: pState,
+          });
+        }
       }
     }
+
+    await updateSyncRun(runId, {
+      state: terminalState,
+      finishedAt: new Date().toISOString(),
+      message,
+    });
   }
 
-  await updateSyncRun(runId, {
-    state: terminalState,
-    finishedAt: new Date().toISOString(),
-    message,
-  });
+  const finalEvent: SyncEvent = alreadyFinished
+    ? {
+        type:
+          storedState === "completed"
+            ? "sync_complete"
+            : storedState === "cancelled"
+              ? "sync_cancelled"
+              : "sync_failed",
+        platformId: "",
+        runId,
+        ...(run?.message ? { message: run.message } : {}),
+      }
+    : {
+        type: terminalState === "failed" ? "sync_failed" : "sync_cancelled",
+        platformId: "",
+        runId,
+        message,
+      };
 
   try {
     await clearPersistedPendingExtractionChoice();
     await clearPersistedPendingManualAction();
+    // Sync windows opened before a service-worker restart are only reachable
+    // through the session registry — close them so no logged-in platform
+    // session is left behind.
+    await closeRegisteredSyncTabs().catch((error: unknown) => {
+      log.warn("Could not close leftover sync windows", {
+        error: getErrorMessage(error),
+      });
+    });
     await stopSyncRuntimeSupport();
     await closeManagedOffscreenDocumentIfIdle();
 
-    broadcastSafe({
-      type: terminalState === "failed" ? "sync_failed" : "sync_cancelled",
-      platformId: "",
-      runId,
-      message,
-    });
+    broadcastSafe(finalEvent);
     await broadcastMetricsUpdate();
   } finally {
     await setActiveSyncRunId(null);
@@ -657,6 +702,29 @@ async function cancelActiveSyncRun(runId: string): Promise<void> {
   });
 }
 
+const ALL_PLATFORMS_FAILED_MESSAGE = "All platforms failed";
+
+/**
+ * True when a run has platform results but none of them succeeded. Used to
+ * settle such a run as "failed" instead of "completed" so that
+ * `getLastSuccessfulSyncAt` only ever sees runs that produced data.
+ */
+async function hasNoPlatformSuccess(runId: string): Promise<boolean> {
+  try {
+    const run = await getLatestSyncRun();
+    if (!run || run.runId !== runId) return false;
+    const states = Object.values(run.platformProgress ?? {});
+    if (states.length === 0) return false;
+    return !states.includes("success");
+  } catch (error) {
+    log.warn("Could not evaluate platform results for sync run", {
+      runId,
+      error: getErrorMessage(error),
+    });
+    return false;
+  }
+}
+
 async function recoverStaleSyncRun(): Promise<void> {
   const activeSyncRunId = await getActiveSyncRunId();
   if (activeSyncRunId) {
@@ -669,6 +737,7 @@ async function recoverStaleSyncRun(): Promise<void> {
     try {
       log.debug("Checking DB for orphaned sync runs after restart");
       await cleanupStaleSyncRuns();
+      await closeRegisteredSyncTabs();
       await clearPersistedPendingExtractionChoice();
       await clearPersistedPendingManualAction();
     } catch (err) {
@@ -681,7 +750,11 @@ async function recoverStaleSyncRun(): Promise<void> {
 
 async function reconcileOrphanedSyncRuns(): Promise<void> {
   const activeSyncRunId = await getActiveSyncRunId();
-  if (activeSyncRunId && !runAbortController) {
+  // `activeSyncTask` must be null as well: during finalization the sync task
+  // has already released its abort controller while the active-run marker is
+  // still set, and treating that window as a service-worker restart would
+  // overwrite the run's terminal state with "failed".
+  if (activeSyncRunId && !runAbortController && activeSyncTask === null) {
     await recoverStaleSyncRun();
     return;
   }
@@ -1905,19 +1978,40 @@ async function handleStartSyncClaimed(
         }
       }
 
+      const cancelled = currentRunAbortController.signal.aborted;
+      // A run only counts as successful if at least one platform delivered
+      // data — otherwise "last successful sync" (and the reminder badge)
+      // would treat a completely failed run as a sync.
+      const allPlatformsFailed = cancelled
+        ? false
+        : await hasNoPlatformSuccess(runId);
+
       broadcast(
-        finalSyncEvent ??
-          (currentRunAbortController.signal.aborted
-            ? { type: "sync_cancelled", platformId: "", runId }
-            : { type: "sync_complete", platformId: "", runId }),
+        allPlatformsFailed
+          ? {
+              type: "sync_failed",
+              platformId: "",
+              runId,
+              message: ALL_PLATFORMS_FAILED_MESSAGE,
+            }
+          : (finalSyncEvent ??
+              (cancelled
+                ? { type: "sync_cancelled", platformId: "", runId }
+                : { type: "sync_complete", platformId: "", runId })),
       );
       // runSync handles CancelledError internally and emits sync_cancelled
       // Check if it was cancelled to set the right DB state
-      if (currentRunAbortController.signal.aborted) {
+      if (cancelled) {
         await updateSyncRun(runId, {
           state: "cancelled",
           finishedAt: new Date().toISOString(),
           message: "Sync cancelled by user",
+        });
+      } else if (allPlatformsFailed) {
+        await updateSyncRun(runId, {
+          state: "failed",
+          finishedAt: new Date().toISOString(),
+          message: ALL_PLATFORMS_FAILED_MESSAGE,
         });
       } else {
         await updateSyncRun(runId, {
@@ -1931,6 +2025,14 @@ async function handleStartSyncClaimed(
         return drainSyncQueue();
       });
       const errMessage = getErrorMessage(err);
+      // Queue cleanup can also fail to persist; notify the UI before any DB
+      // writes so it cannot stay stuck in "syncing".
+      broadcast({
+        type: "sync_failed",
+        platformId: "",
+        runId,
+        message: errMessage,
+      });
       if (queuedIds.length > 0) {
         await markQueuedPlatformsCancelled(
           runId,
