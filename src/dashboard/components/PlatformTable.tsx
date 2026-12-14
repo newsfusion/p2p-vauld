@@ -6,6 +6,7 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   Clock,
 } from 'lucide-react';
 import type {
@@ -454,9 +455,19 @@ export function PlatformTable({
                         isSyncing={isPlatformBusy}
                       />
                       <div className="min-w-0">
-                        <span className="block truncate text-base font-semibold text-foreground">
-                          {platform.name}
-                        </span>
+                        <a
+                          href={platform.login.entryUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => event.stopPropagation()}
+                          className="group flex w-fit max-w-full items-center gap-1 text-base font-semibold text-foreground hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline"
+                        >
+                          <span className="truncate">{platform.name}</span>
+                          <ExternalLink
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-primary group-focus-visible:text-primary"
+                          />
+                        </a>
                         {!isSyncable && (
                           <span className="mt-1 block text-xs font-semibold text-muted-foreground">
                             Imported data only
