@@ -599,7 +599,7 @@ describe("PlatformTable Since column", () => {
     expect(container.textContent).not.toContain("Recent Changes");
   });
 
-  it("toggles change history when clicking anywhere on the platform row", () => {
+  it("toggles history from the row and arrow but leaves it unchanged on platform link clicks", () => {
     const platform = getPlatformCatalog()[0];
     if (!platform) throw new Error("Platform catalog is empty");
     sendBackgroundMock.mockResolvedValue({ batches: [] });
@@ -631,6 +631,13 @@ describe("PlatformTable Since column", () => {
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
     const controlsId = toggle?.getAttribute("aria-controls");
     expect(controlsId).toBeTruthy();
+    const link = platformRow?.querySelector<HTMLAnchorElement>("a");
+    expect(link?.textContent).toBe(platform.name);
+    expect(link?.getAttribute("href")).toBe(platform.login.entryUrl);
+    expect(link?.target).toBe("_blank");
+    link?.addEventListener("click", (event) => event.preventDefault());
+    flushSync(() => link?.click());
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 
     flushSync(() => {
       platformRow?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -641,9 +648,9 @@ describe("PlatformTable Since column", () => {
     expect(document.getElementById(controlsId ?? "")).not.toBeNull();
     expect(container.textContent).not.toContain("Recent Changes");
 
-    flushSync(() => {
-      platformRow?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
+    flushSync(() => link?.click());
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    flushSync(() => toggle?.click());
 
     expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
