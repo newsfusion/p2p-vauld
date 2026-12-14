@@ -54,6 +54,7 @@ describe("CI workflow", () => {
   });
 
   it("loads the production MV3 extension in Chromium", () => {
+    expect(parse(workflow).jobs.verify["runs-on"]).toBe("ubuntu-24.04");
     expect(workflow).toContain(
       "playwright test --project=smoke tests/e2e/smoke/extension-load.test.ts",
     );
