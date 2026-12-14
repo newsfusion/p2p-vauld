@@ -34,6 +34,11 @@ export function mergeLoginFailure(
     ...credentials,
     updatedAt,
     safeModeEnabled: true,
+    // Keep the origin only when Safe Mode was already on by user choice —
+    // otherwise this login failure is what turned it on.
+    ...(credentials.safeModeSource === "user" && credentials.safeModeEnabled
+      ? {}
+      : { safeModeSource: "auto" as const }),
     consecutiveLoginFailureCount,
     lastLoginError,
     ...(consecutiveLoginFailureCount >= 2

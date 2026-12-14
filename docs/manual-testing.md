@@ -885,7 +885,7 @@ Expected result:
 
 - Dashboard Extractor receives platform ID, platform name, page type, timestamp, and HTML.
 - Test uses captured dashboard HTML.
-- CSS extraction results show portfolio value, free cash, and net annual return where found.
+- CSS extraction results show portfolio value and free cash where found (the dashboard extractor also lists net annual return candidates, which a regular sync does not extract).
 - AI result is shown when Gemini Nano is available and otherwise reports why AI did not run.
 
 ### MT-045 Login Extractor Fixture Tests

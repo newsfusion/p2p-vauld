@@ -127,6 +127,20 @@ export const UpdateMetricsSnapshotPayloadSchema = z.object({
   freeCash: z.number().finite(),
 }).strict();
 
+/**
+ * Debug-panel override for a single day. Unlike
+ * {@link UpdateMetricsSnapshotPayloadSchema} it may create the entry.
+ */
+export const UpsertMetricsSnapshotPayloadSchema = z.object({
+  platformId: PlatformIdSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  fetchedAt: z.string().min(1).max(100),
+  platformValue: z.number().finite(),
+  freeCash: z.number().finite(),
+  netAnnualReturnPct: z.number().finite().optional(),
+  currency: z.string().min(1).max(10).optional(),
+}).strict();
+
 export const DeleteMetricsSnapshotPayloadSchema = z.object({
   platformId: PlatformIdSchema,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -192,9 +206,12 @@ export const DbSaveSettingsPayloadSchema: z.ZodType<{
 const IsoStringSchema = z.string().min(1).max(100);
 const CurrencySchema = z.string().min(1).max(10);
 
+/** `metricsHistory` is keyed by `[platformId+date]` — the format is load-bearing. */
+const SnapshotDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 const StoredMetricsSnapshotSchema = z.object({
   platformId: PlatformIdSchema,
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: SnapshotDateSchema,
   platformValue: z.number().finite(),
   freeCash: z.number().finite(),
   netAnnualReturnPct: z.number().finite().optional(),
@@ -274,6 +291,7 @@ const StoredCredentialsSchema = z.object({
   createdAt: IsoStringSchema,
   updatedAt: IsoStringSchema,
   safeModeEnabled: z.boolean().optional(),
+  safeModeSource: z.enum(["auto", "user"]).optional(),
   stealthModeEnabled: z.boolean().optional(),
   consecutiveLoginFailureCount: z.number().int().min(0).max(2).optional(),
   lastLoginError: z.string().min(1).max(500).optional(),
@@ -337,7 +355,7 @@ const StoredOverviewMetricsSchema = OverviewMetricsSchema.extend({
 
 const FinancialBackupMetricsSnapshotSchema = z.object({
   platformId: PlatformIdSchema,
-  date: IsoStringSchema,
+  date: SnapshotDateSchema,
   platformValue: z.number().finite(),
   freeCash: z.number().finite(),
   netAnnualReturnPct: z.number().finite().optional(),
@@ -608,6 +626,10 @@ export const DbProxyRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("DB_UPDATE_METRICS_SNAPSHOT"),
     payload: UpdateMetricsSnapshotPayloadSchema,
+  }).strict(),
+  z.object({
+    type: z.literal("DB_UPSERT_METRICS_SNAPSHOT"),
+    payload: z.object({ snapshot: StoredMetricsSnapshotSchema }).strict(),
   }).strict(),
   z.object({
     type: z.literal("DB_DELETE_METRICS_SNAPSHOT"),

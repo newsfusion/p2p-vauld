@@ -114,10 +114,10 @@ export function App() {
           | StoredOverviewMetrics[]
           | { metrics?: StoredOverviewMetrics[] }
           | undefined;
+        // Metrics only — sync_complete/sync_failed/sync_cancelled end the
+        // sync display. METRICS_UPDATED is also sent for revert/restore edits
+        // that can happen during a running sync.
         setMetrics(Array.isArray(payload) ? payload : (payload?.metrics ?? []));
-        setIsSyncing(false);
-        setQueuedPlatformIds([]);
-        setSyncStates({});
       }
       if (message.type === 'LOCK_STATUS_CHANGED') {
         const payload = message.payload as LockStatusResponse | undefined;

@@ -10,8 +10,12 @@ import type {
 } from '../../src/shared/types/index.js';
 import { useDashboardStore } from '../../src/dashboard/store.js';
 
-vi.mock('../../src/shared/db/index.js', () => ({
-  upsertMetricsSnapshot: vi.fn(async () => undefined),
+const sendBackgroundMock = vi.fn(async (_message: unknown) => ({
+  success: true,
+}));
+
+vi.mock('../../src/shared/messages.js', () => ({
+  sendBackground: (message: unknown) => sendBackgroundMock(message),
 }));
 
 describe('DebugPanel platform sync actions', () => {
@@ -112,6 +116,35 @@ describe('DebugPanel platform sync actions', () => {
 
     expect(cleanupButton?.disabled).toBe(false);
     expect(cleanupButton?.textContent).toContain('Cleanup Stale Syncs');
+  });
+
+  it('routes manual metric overrides through the background instead of Dexie', async () => {
+    renderPanel();
+
+    const overrideToggle = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent?.includes('Manual Value Override'));
+    expect(overrideToggle).not.toBeUndefined();
+    flushSync(() => {
+      overrideToggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const saveButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent?.includes('Save'));
+    expect(saveButton).not.toBeUndefined();
+
+    flushSync(() => {
+      saveButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendBackgroundMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'UPSERT_METRICS_SNAPSHOT',
+        payload: expect.objectContaining({ platformId: 'mintos' }),
+      }),
+    );
   });
 
   it('renders per-platform sync buttons and triggers callback for selected platform', () => {

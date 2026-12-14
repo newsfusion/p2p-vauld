@@ -188,6 +188,11 @@ export interface DbGetMetricsHistoryRequest {
   payload: { platformId: PlatformId; limit?: number };
 }
 
+export interface DbUpsertMetricsSnapshotRequest {
+  type: "DB_UPSERT_METRICS_SNAPSHOT";
+  payload: { snapshot: StoredMetricsSnapshot };
+}
+
 export interface DbUpdateMetricsSnapshotRequest {
   type: "DB_UPDATE_METRICS_SNAPSHOT";
   payload: {
@@ -286,6 +291,7 @@ export type DbProxyRequest =
   | DbMarkLoginSelectorFailuresRequest
   | DbGetMetricsHistoryRequest
   | DbUpdateMetricsSnapshotRequest
+  | DbUpsertMetricsSnapshotRequest
   | DbDeleteMetricsSnapshotRequest
   | DbLogExtractionTelemetryRequest
   | DbGetExtractionTelemetryRequest
@@ -335,6 +341,7 @@ export interface DbProxyResponseMap {
   DB_MARK_LOGIN_SELECTOR_FAILURES: void;
   DB_GET_METRICS_HISTORY: StoredMetricsSnapshot[];
   DB_UPDATE_METRICS_SNAPSHOT: void;
+  DB_UPSERT_METRICS_SNAPSHOT: void;
   DB_DELETE_METRICS_SNAPSHOT: void;
   DB_LOG_EXTRACTION_TELEMETRY: void;
   DB_GET_EXTRACTION_TELEMETRY: ExtractionTelemetryRecord[];

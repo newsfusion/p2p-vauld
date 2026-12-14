@@ -170,7 +170,49 @@ describe("background keystore", () => {
     vi.mocked(chromeApi.storage.session.set).mockClear();
     const unlocked = await unlockWithMasterPassword("correct horse");
     expect(unlocked).toBe(true);
-    expect(chromeApi.storage.session.set).not.toHaveBeenCalled();
+    expect(chromeApi.storage.session.set).toHaveBeenCalledWith({
+      p2p_session_key_b64: "master-key-b64",
+    });
+  });
+
+  it("mirrors the master-password session key so unlock survives a SW restart", async () => {
+    getStoredInvisibleKeyMock.mockResolvedValue("invisible-key-b64");
+    const chromeApi = (globalThis as { chrome: typeof chrome }).chrome;
+    const first = await import("../../src/background/keystore.js");
+
+    await first.setupMasterPassword("correct horse");
+    await first.lockSession();
+    expect(await first.getEncryptionKey()).toBeNull();
+    expect(await first.unlockWithMasterPassword("correct horse")).toBe(true);
+    expect(await chromeApi.storage.session.get("p2p_session_key_b64")).toEqual({
+      p2p_session_key_b64: "master-key-b64",
+    });
+
+    // Simulate an MV3 service-worker restart: fresh module instance, no
+    // in-memory session key, but chrome.storage.session survives.
+    vi.resetModules();
+    const restarted = await import("../../src/background/keystore.js");
+
+    await expect(restarted.hasMasterPassword()).resolves.toBe(true);
+    await expect(restarted.getEncryptionKey()).resolves.toEqual({
+      keyB64: "master-key-b64",
+    });
+  });
+
+  it("drops the mirrored master key on lock so the session stays locked after a restart", async () => {
+    const chromeApi = (globalThis as { chrome: typeof chrome }).chrome;
+    await chromeApi.storage.local.set({ p2p_has_master_password: true });
+    await chromeApi.storage.session.set({
+      p2p_session_key_b64: "master-key-b64",
+    });
+
+    const first = await import("../../src/background/keystore.js");
+    await first.lockSession();
+
+    vi.resetModules();
+    const restarted = await import("../../src/background/keystore.js");
+
+    await expect(restarted.getEncryptionKey()).resolves.toBeNull();
   });
 
   it("re-encrypts every stored credential before removing the invisible key", async () => {

@@ -172,7 +172,9 @@ describe("cleanHtml", () => {
   });
 
   it("removes iframe elements", () => {
-    document.body.innerHTML = '<div>Data</div><iframe src="https://example.com"></iframe>';
+    // about:blank keeps the DOM environment from performing a real network
+    // request for the iframe during the test run.
+    document.body.innerHTML = '<div>Data</div><iframe src="about:blank"></iframe>';
     const { root } = cleanHtml();
     expect(root.querySelector("iframe")).toBeNull();
     expect(root.textContent).toContain("Data");

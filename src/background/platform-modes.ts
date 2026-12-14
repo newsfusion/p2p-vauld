@@ -14,7 +14,10 @@ export function mergeCredentialModeUpdate(
     updatedAt,
     ...(config.safeModeEnabled === undefined
       ? {}
-      : { safeModeEnabled: config.safeModeEnabled }),
+      : {
+          safeModeEnabled: config.safeModeEnabled,
+          safeModeSource: "user" as const,
+        }),
     ...(config.stealthModeEnabled === undefined
       ? {}
       : { stealthModeEnabled: config.stealthModeEnabled }),

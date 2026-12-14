@@ -647,6 +647,43 @@ describe("runSync debug HTML capture", () => {
     }
   });
 
+  it("drives platforms that never started into a terminal state when the run dies", async () => {
+    const { runSync } = await import("../../src/background/sync.js");
+    const events: SyncEvent[] = [];
+    updatePlatformProgressMock.mockImplementation(
+      async (runId: string, platformId?: unknown) => {
+        if (platformId === "mintos") {
+          throw new Error("Sync run progress write failed");
+        }
+        syncRunState.runId = runId;
+      },
+    );
+
+    await expect(
+      runSync(
+        "run-progress-write-failure",
+        [basePlatform, secondPlatform],
+        false,
+        (event) => {
+          events.push(event);
+        },
+      ),
+    ).rejects.toThrow("Sync run progress write failed");
+
+    expect(updatePlatformProgressMock).toHaveBeenCalledWith(
+      "run-progress-write-failure",
+      "debitum",
+      "failed_timeout",
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "platform_error",
+        platformId: "debitum",
+        state: "failed_timeout",
+      }),
+    );
+  });
+
   it("continues the run when only one platform signal is cancelled", async () => {
     let done: Promise<void> | undefined;
     const platformController = new AbortController();
@@ -1551,6 +1588,46 @@ describe("runSync debug HTML capture", () => {
         safeModeEnabled: false,
         stealthModeEnabled: true,
       }),
+    );
+  });
+
+  it("keeps user-enabled safe mode after a successful sync", async () => {
+    const { runSync } = await import("../../src/background/sync.js");
+    const stored: StoredCredentials = {
+      platformId: "mintos",
+      encryptedUsername: { iv: "iv", ciphertext: "user" },
+      encryptedPassword: { iv: "iv", ciphertext: "pass" },
+      createdAt: "2026-05-25T10:00:00.000Z",
+      updatedAt: "2026-05-25T10:00:00.000Z",
+      safeModeEnabled: true,
+      safeModeSource: "user",
+    };
+    getCredentialsMock.mockResolvedValue(stored);
+    mockSuccessfulSignalExtraction();
+    getTextTreeFromTabMock.mockResolvedValue(
+      fetchedTree('["Dashboard",["Portfolio Value","EUR 1000"],["Free Cash","EUR 100"]]'),
+    );
+    aiExtractSignalFromTextTreeMock.mockImplementation(
+      async (...args: unknown[]): Promise<AiTextTreeExtractionResult> => {
+        const signalKey = args[1] as "portfolio_value" | "free_cash";
+        return {
+          ok: true,
+          value: signalKey === "portfolio_value" ? 1000 : 100,
+          currency: "EUR",
+          aiLog: { available: true },
+        };
+      },
+    );
+
+    await runSync("run-safe-mode-user", [basePlatform], false, () => undefined);
+
+    expect(updatePlatformProgressMock).toHaveBeenCalledWith(
+      "run-safe-mode-user",
+      "mintos",
+      "success",
+    );
+    expect(saveCredentialsMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ safeModeEnabled: false }),
     );
   });
 

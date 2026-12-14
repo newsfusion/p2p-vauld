@@ -4,7 +4,7 @@ FIRST: CONFIRM THAT YOU READ THIS FILE WITH "📕 READ AGENTS.MD 📕"
 
 ## Project Overview
 
-A **privacy-first Chrome Extension (Manifest V3)** that automatically logs into multiple P2P lending platforms, scrapes portfolio data (Portfolio Value, Free Cash, Net Annual Return), and displays everything in a unified local dashboard.
+A **privacy-first Chrome Extension (Manifest V3)** that automatically logs into multiple P2P lending platforms, scrapes portfolio data (Portfolio Value, Free Cash), and displays everything in a unified local dashboard. Note: `net_annual_return` exists as a signal key and as catalog `netAnnualReturnSelectors`, but no sync extracts it — `overviewMetrics.netAnnualReturnPct` is only ever set through a manual override or a restored backup.
 
 - **PRD:** `docs/PRD.md`
 - **Source of truth:** This repository, specially `src/shared/`, `src/content/` und `tests/`
@@ -42,6 +42,7 @@ These are the user-facing promises the product is built on. Protect them during 
 - **Security Iron Rule:** NEVER store plaintext credentials. Encrypt before persisting anywhere.
 - **Credential storage (actual state):** Encrypted credentials live in the Dexie table `credentials` (IndexedDB). Keystore metadata (salt, verification hash) lives in `chrome.storage.local`. `chrome.storage.sync` is **not used anywhere** — do not introduce it (it would sync encrypted blobs to Google servers and break the local-only promise).
 - **DB Access Iron Rule:** No Dexie/IndexedDB access from the service worker. The SW reaches the DB only via the offscreen document proxy (`withOffscreenLease`, message contract in `src/shared/db-messages.ts`, handler in `src/offscreen/index.ts`). Any direct Dexie usage must stay outside the service worker.
+- **DB writes from UI views:** Dashboard and popup must never write to Dexie directly. Every write goes through a background message (e.g. `UPDATE_METRICS_SNAPSHOT`, `UPSERT_METRICS_SNAPSHOT`), so Zod validation, the busy-platform guard (`isPlatformSyncBusy`) and the `METRICS_UPDATED` broadcast all apply. Read-only Dexie access from a view (e.g. `Analytics.tsx`) is allowed.
 - **Scraping/Connector Engine:** see `docs/connector-architektur.md`
 - The master password itself is never stored — only a PBKDF2-derived verification hash.
 - **Platform catalog:** `src/shared/platforms/platform-catalog.json` is the single source for supported platforms (59 enabled). `manifest.json` `host_permissions` must match the catalog domains — when adding/changing catalog entries, verify the manifest hosts in the same change.

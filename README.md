@@ -98,7 +98,7 @@ See the [Privacy Policy](https://vauld.de/privacy/) for the complete data-handli
 
 1. **Add your platforms** — select from 59 supported European P2P lending platforms and enter your credentials. They are encrypted before being stored locally.
 2. **Choose your encryption mode** — use a master password for stronger protection or a browser-bound invisible key for automatic unlocking. The master password itself is never stored.
-3. **Sync with one click** — P2P Vauld opens a dedicated popup window for each platform, logs in, extracts Portfolio Value, Free Cash, and Net Annual Return, and stores the results locally. Sync is sequential by default; an optional setting allows up to two platforms to run in parallel.
+3. **Sync with one click** — P2P Vauld opens a dedicated popup window for each platform, logs in, extracts Portfolio Value and Free Cash, and stores the results locally. Sync is sequential by default; an optional setting allows up to two platforms to run in parallel.
 
 That's it. Your dashboard shows a unified view of all your P2P investments with historical analytics, and you can export the data any time as CSV or JSON backup.
 

@@ -38,19 +38,71 @@ describe("offscreen manager", () => {
     return { createDocument, closeDocument, getContexts, sendMessage };
   }
 
-  it("creates one offscreen document and closes it after the final lease", async () => {
-    const chromeMocks = mockChrome();
-    const manager = await import("../../src/background/offscreen-manager.js");
+  it("creates one offscreen document and closes it after the idle delay", async () => {
+    vi.useFakeTimers();
+    try {
+      const chromeMocks = mockChrome();
+      const manager = await import("../../src/background/offscreen-manager.js");
 
-    const releaseSync = await manager.acquireOffscreenLease("sync");
-    await manager.withOffscreenLease("db", async () => undefined);
+      const releaseSync = await manager.acquireOffscreenLease("sync");
+      await manager.withOffscreenLease("db", async () => undefined);
 
-    expect(chromeMocks.createDocument).toHaveBeenCalledTimes(1);
-    expect(chromeMocks.closeDocument).not.toHaveBeenCalled();
+      expect(chromeMocks.createDocument).toHaveBeenCalledTimes(1);
+      expect(chromeMocks.closeDocument).not.toHaveBeenCalled();
 
-    await releaseSync();
+      await releaseSync();
 
-    expect(chromeMocks.closeDocument).toHaveBeenCalledTimes(1);
+      // The document lingers so follow-up DB calls do not pay for a new
+      // document plus a full Dexie open.
+      expect(chromeMocks.closeDocument).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(manager.OFFSCREEN_IDLE_CLOSE_MS);
+
+      expect(chromeMocks.closeDocument).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reuses the lingering document for follow-up leases", async () => {
+    vi.useFakeTimers();
+    try {
+      const chromeMocks = mockChrome();
+      const manager = await import("../../src/background/offscreen-manager.js");
+
+      await manager.withOffscreenLease("db", async () => undefined);
+      await vi.advanceTimersByTimeAsync(manager.OFFSCREEN_IDLE_CLOSE_MS / 2);
+      await manager.withOffscreenLease("db", async () => undefined);
+      await vi.advanceTimersByTimeAsync(manager.OFFSCREEN_IDLE_CLOSE_MS / 2);
+
+      expect(chromeMocks.createDocument).toHaveBeenCalledTimes(1);
+      expect(chromeMocks.closeDocument).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(manager.OFFSCREEN_IDLE_CLOSE_MS);
+
+      expect(chromeMocks.closeDocument).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes immediately when an explicit idle close is requested", async () => {
+    vi.useFakeTimers();
+    try {
+      const chromeMocks = mockChrome();
+      const manager = await import("../../src/background/offscreen-manager.js");
+
+      await manager.withOffscreenLease("sync", async () => undefined);
+      await manager.closeManagedOffscreenDocumentIfIdle();
+
+      expect(chromeMocks.closeDocument).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(manager.OFFSCREEN_IDLE_CLOSE_MS * 2);
+
+      expect(chromeMocks.closeDocument).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends heartbeat control messages through runtime messaging", async () => {

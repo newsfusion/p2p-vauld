@@ -33,6 +33,10 @@ import type {
 import type { AiExtractionLog } from "../shared/types/index.js";
 import { getErrorMessage } from "../shared/error-utils.js";
 import {
+  registerSyncTab,
+  unregisterSyncTab,
+} from "./sync/sync-tab-registry.js";
+import {
   ingestConnectorResult,
   updatePlatformProgress,
   getLatestSyncRun,
@@ -341,9 +345,16 @@ async function persistSafeMode(
     return;
   }
 
+  if (!safeModeEnabled && latest.safeModeSource === "user") {
+    // Safe Mode is a user preference here, not the automatic fallback a login
+    // failure enabled — a successful sync must not silently switch it off.
+    return;
+  }
+
   await saveCredentials({
     ...latest,
     safeModeEnabled,
+    ...(safeModeEnabled ? {} : { safeModeSource: "auto" as const }),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -1053,7 +1064,10 @@ async function syncPlatform(
     if (tabId === undefined) {
       return Promise.resolve();
     }
-    tabClosePromise ??= closeTab(tabId);
+    const closingTabId = tabId;
+    tabClosePromise ??= closeTab(closingTabId).then(() =>
+      unregisterSyncTab(closingTabId),
+    );
     return tabClosePromise;
   };
   const closeAndThrowIfAborted = async (): Promise<void> => {
@@ -1133,6 +1147,8 @@ async function syncPlatform(
     log("Opening tab", platform.login.entryUrl);
     const tab = await openTab(platform.login.entryUrl, executionModes.safeMode);
     tabId = tab.id!;
+    // Remember the window so a service-worker restart can still close it.
+    await registerSyncTab(tabId);
     await closeAndThrowIfAborted();
     log("Waiting for initial page load", `Tab ${tabId}`);
     await abortableOperation(waitForTabLoad(tabId, pageLoadTimeoutMs), signal);
@@ -2934,6 +2950,37 @@ export async function runSync(
 
   let cancelled = false;
   const processedPlatformIds = new Set<PlatformId>();
+  let unprocessedPlatformsSettled = false;
+
+  /**
+   * Drive every platform that never started into a terminal state. Without
+   * this a run that dies from a run-level error (run timeout, DB failure)
+   * leaves those platforms on "pending" forever — `cleanupStaleSyncRuns` only
+   * looks at runs that are still queued/running.
+   */
+  async function settleUnprocessedPlatforms(
+    state: "cancelled" | "failed_timeout",
+    message: string,
+  ): Promise<void> {
+    if (unprocessedPlatformsSettled) return;
+    unprocessedPlatformsSettled = true;
+    for (const platform of platforms) {
+      if (processedPlatformIds.has(platform.id)) continue;
+      try {
+        await updatePlatformProgress(runId, platform.id, state);
+      } catch {
+        // Best effort — never mask the error that ended the run.
+      }
+      onEvent({
+        type: state === "cancelled" ? "platform_cancelled" : "platform_error",
+        platformId: platform.id,
+        runId,
+        message,
+        state,
+      });
+    }
+  }
+
   try {
     const deferredPlatforms: { platform: PlatformCatalogEntry; actionType: "2fa" | "captcha" }[] = [];
     await (async () => {
@@ -3039,24 +3086,18 @@ export async function runSync(
   } catch (err) {
     if (err instanceof CancelledError) {
       cancelled = true;
-      // Mark remaining unprocessed platforms as cancelled
-      for (const p of platforms) {
-        if (!processedPlatformIds.has(p.id)) {
-          await updatePlatformProgress(runId, p.id, "cancelled");
-          onEvent({
-            type: "platform_cancelled",
-            platformId: p.id,
-            runId,
-            message: "Cancelled by user",
-            state: "cancelled",
-          });
-        }
-      }
+      await settleUnprocessedPlatforms("cancelled", "Cancelled by user");
     } else {
+      await settleUnprocessedPlatforms("failed_timeout", getErrorMessage(err));
       throw err;
     }
   } finally {
     runTimeout.clear();
+    if (runSignal?.aborted) {
+      // Aborted without a thrown error (e.g. the runner swallowed it) — the
+      // platforms that never started still need a terminal state.
+      await settleUnprocessedPlatforms("cancelled", "Cancelled by user");
+    }
   }
 
   if (cancelled) {

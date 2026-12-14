@@ -18,7 +18,7 @@ import type {
   PlatformSyncState,
   ExtractorPageType,
 } from "../../shared/types/index.js";
-import { upsertMetricsSnapshot } from "../../shared/db/index.js";
+import { sendBackground } from "../../shared/messages.js";
 import { getPlatformCatalog } from "../../shared/platforms/index.js";
 import { useDashboardStore } from "../store.js";
 import {
@@ -615,16 +615,24 @@ function MetricsOverride({
 
     try {
       const fetchedAt = new Date().toISOString();
-      await upsertMetricsSnapshot({
-        platformId,
-        date: fetchedAt.slice(0, 10),
-        fetchedAt,
-        platformValue: draft.platformValue,
-        freeCash: draft.freeCash,
-        netAnnualReturnPct: draft.netAnnualReturnPct,
-        currency: "EUR",
-        confidence: 1,
+      // Routed through the background service worker so the write passes Zod
+      // validation and the busy-platform guard, and every view gets the
+      // resulting METRICS_UPDATED broadcast.
+      const response = await sendBackground({
+        type: "UPSERT_METRICS_SNAPSHOT",
+        payload: {
+          platformId,
+          date: fetchedAt.slice(0, 10),
+          fetchedAt,
+          platformValue: draft.platformValue,
+          freeCash: draft.freeCash,
+          netAnnualReturnPct: draft.netAnnualReturnPct,
+          currency: "EUR",
+        },
       });
+      if (!response?.success) {
+        throw new Error(response?.error ?? "Failed to save override.");
+      }
       onSaved();
       setSavedByPlatform((previous) => ({ ...previous, [platformId]: true }));
       window.setTimeout(() => {

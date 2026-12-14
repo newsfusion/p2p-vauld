@@ -370,4 +370,44 @@ describe("runtime validation schemas", () => {
       }),
     ).toThrow();
   });
+
+  it("rejects backup history entries whose date is not YYYY-MM-DD", () => {
+    const snapshot = {
+      platformId: "mintos",
+      date: "2026-06-08",
+      platformValue: 1000,
+      freeCash: 100,
+      fetchedAt: "2026-06-08T10:00:00.000Z",
+    };
+    const backup = {
+      format: "p2p-portfolio-tracker-financial-backup",
+      version: 1,
+      exportedAt: "2026-06-08T10:00:00.000Z",
+      appVersion: "0.12.75",
+      payload: {
+        overviewMetrics: [],
+        metricsHistory: [snapshot],
+        cashflows: [],
+        positions: [],
+        riskEvents: [],
+        deltaLogs: [],
+      },
+    };
+
+    expect(FinancialBackupV1Schema.parse(backup)).toEqual(backup);
+
+    // `metricsHistory` is keyed by [platformId+date]; an ISO timestamp here
+    // would break range queries and ordering after a restore.
+    expect(() =>
+      FinancialBackupV1Schema.parse({
+        ...backup,
+        payload: {
+          ...backup.payload,
+          metricsHistory: [
+            { ...snapshot, date: "2026-06-08T10:00:00.000Z" },
+          ],
+        },
+      }),
+    ).toThrow();
+  });
 });
