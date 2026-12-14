@@ -192,9 +192,12 @@ export const DbSaveSettingsPayloadSchema: z.ZodType<{
 const IsoStringSchema = z.string().min(1).max(100);
 const CurrencySchema = z.string().min(1).max(10);
 
+/** `metricsHistory` is keyed by `[platformId+date]` — the format is load-bearing. */
+const SnapshotDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 const StoredMetricsSnapshotSchema = z.object({
   platformId: PlatformIdSchema,
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: SnapshotDateSchema,
   platformValue: z.number().finite(),
   freeCash: z.number().finite(),
   netAnnualReturnPct: z.number().finite().optional(),
@@ -338,7 +341,7 @@ const StoredOverviewMetricsSchema = OverviewMetricsSchema.extend({
 
 const FinancialBackupMetricsSnapshotSchema = z.object({
   platformId: PlatformIdSchema,
-  date: IsoStringSchema,
+  date: SnapshotDateSchema,
   platformValue: z.number().finite(),
   freeCash: z.number().finite(),
   netAnnualReturnPct: z.number().finite().optional(),
