@@ -12,6 +12,39 @@ const leaseCounts: Record<OffscreenLeaseKind, number> = {
 
 const transitionQueue = createSerialQueue();
 
+/**
+ * How long the offscreen document stays alive after the last lease is
+ * released. Without it every single DB round-trip outside a sync would create
+ * the document, open Dexie (with its full migration chain) and tear it all
+ * down again.
+ */
+export const OFFSCREEN_IDLE_CLOSE_MS = 25_000;
+
+let idleCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelIdleClose(): void {
+  if (idleCloseTimer === null) return;
+  clearTimeout(idleCloseTimer);
+  idleCloseTimer = null;
+}
+
+function scheduleIdleClose(): void {
+  cancelIdleClose();
+  idleCloseTimer = setTimeout(() => {
+    idleCloseTimer = null;
+    void transitionQueue
+      .enqueue(async () => {
+        if (totalLeaseCount() === 0) {
+          await closeOffscreenDocument();
+        }
+      })
+      .catch(() => {
+        // The document is closed opportunistically; the next acquire recreates
+        // it if needed.
+      });
+  }, OFFSCREEN_IDLE_CLOSE_MS);
+}
+
 function totalLeaseCount(): number {
   return leaseCounts.db + leaseCounts.sync;
 }
@@ -77,7 +110,9 @@ async function closeOffscreenDocument(): Promise<void> {
 export async function acquireOffscreenLease(
   kind: OffscreenLeaseKind,
 ): Promise<() => Promise<void>> {
+  cancelIdleClose();
   await transitionQueue.enqueue(async () => {
+    cancelIdleClose();
     leaseCounts[kind] += 1;
     if (totalLeaseCount() === 1) {
       await createOffscreenDocument();
@@ -92,7 +127,8 @@ export async function acquireOffscreenLease(
     await transitionQueue.enqueue(async () => {
       leaseCounts[kind] = Math.max(0, leaseCounts[kind] - 1);
       if (totalLeaseCount() === 0) {
-        await closeOffscreenDocument();
+        // Keep the document around briefly — follow-up DB calls are common.
+        scheduleIdleClose();
       }
     });
   };
@@ -111,6 +147,7 @@ export async function withOffscreenLease<T>(
 }
 
 export async function closeManagedOffscreenDocumentIfIdle(): Promise<void> {
+  cancelIdleClose();
   await transitionQueue.enqueue(async () => {
     if (totalLeaseCount() === 0) {
       await closeOffscreenDocument();
