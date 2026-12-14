@@ -1,3 +1,4 @@
+// @vitest-environment-options {"settings":{"enableIframePageLoading":true}}
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
